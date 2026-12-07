@@ -41,3 +41,16 @@ using FrameCallback = std::function<void(uint32_t /*display_number*/,       //
                                          uint32_t /*frame_fourcc_format*/,  //
                                          uint32_t /*frame_stride_bytes*/,   //
                                          uint8_t* /*frame_bytes*/)>;
+
+// Optional zero-copy DMABUF callback invoked while the Wayland wl_buffer is
+// held. Returning true indicates the frame was consumed on GPU and skips CPU
+// mmap/sync fallback.
+using DmabufFrameCallback =
+    std::function<bool(uint32_t /*display_number*/,       //
+                       uint32_t /*frame_width*/,          //
+                       uint32_t /*frame_height*/,         //
+                       uint32_t /*frame_fourcc_format*/,  //
+                       uint32_t /*frame_stride_bytes*/,   //
+                       int /*dmabuf_fd*/,                 //
+                       uint32_t /*dmabuf_offset*/,        //
+                       uint64_t /*dmabuf_modifier*/)>;

@@ -1,7 +1,93 @@
-load("//cuttlefish/bazel:rules.bzl", "cf_cc_library")
+load("//cuttlefish/bazel:rules.bzl", "cf_cc_library", "cf_cc_test")
 
 package(
     default_visibility = ["//:android_cuttlefish"],
+)
+
+cf_cc_library(
+    name = "va_headers",
+    hdrs = [
+        "va_headers/va/va.h",
+        "va_headers/va/va_dec_av1.h",
+        "va_headers/va/va_dec_hevc.h",
+        "va_headers/va/va_dec_jpeg.h",
+        "va_headers/va/va_dec_vp8.h",
+        "va_headers/va/va_dec_vp9.h",
+        "va_headers/va/va_drm.h",
+        "va_headers/va/va_drmcommon.h",
+        "va_headers/va/va_enc_av1.h",
+        "va_headers/va/va_enc_h264.h",
+        "va_headers/va/va_enc_hevc.h",
+        "va_headers/va/va_enc_jpeg.h",
+        "va_headers/va/va_enc_mpeg2.h",
+        "va_headers/va/va_enc_vp8.h",
+        "va_headers/va/va_enc_vp9.h",
+        "va_headers/va/va_fei.h",
+        "va_headers/va/va_fei_h264.h",
+        "va_headers/va/va_fei_hevc.h",
+        "va_headers/va/va_prot.h",
+        "va_headers/va/va_version.h",
+        "va_headers/va/va_vpp.h",
+    ],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    strip_include_prefix = "va_headers",
+)
+
+cf_cc_library(
+    name = "vaapi_loader",
+    srcs = ["vaapi_loader.cpp"],
+    hdrs = ["vaapi_loader.h"],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    linkopts = ["-ldl"],
+    deps = [
+        ":va_headers",
+        "//cuttlefish/result",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/log",
+    ],
+)
+
+cf_cc_library(
+    name = "av1_obu_writer",
+    srcs = ["av1_obu_writer.cpp"],
+    hdrs = ["av1_obu_writer.h"],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    deps = [],
+)
+
+cf_cc_test(
+    name = "av1_obu_writer_test",
+    srcs = ["av1_obu_writer_test.cpp"],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    deps = [
+        ":av1_obu_writer",
+    ],
+)
+
+cf_cc_library(
+    name = "vaapi_context",
+    srcs = ["vaapi_context.cpp"],
+    hdrs = ["vaapi_context.h"],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    deps = [
+        ":va_headers",
+        ":vaapi_loader",
+        "//cuttlefish/result",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/log",
+        "@libdrm//:libdrm_fourcc",
+        "@libyuv",
+    ],
 )
 
 cf_cc_library(

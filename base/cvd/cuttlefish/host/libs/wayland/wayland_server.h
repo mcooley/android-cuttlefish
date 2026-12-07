@@ -54,6 +54,8 @@ class WaylandServer {
   // available.
   void SetFrameCallback(FrameCallback callback);
 
+  void SetDmabufFrameCallback(DmabufFrameCallback callback);
+
   void SetDisplayEventCallback(DisplayEventCallback callback);
 
  private:

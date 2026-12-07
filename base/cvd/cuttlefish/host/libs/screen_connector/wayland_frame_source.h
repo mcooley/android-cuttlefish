@@ -34,6 +34,7 @@ class WaylandFrameSource : public FrameSource {
       int wayland_socket_fd, bool wayland_frames_are_rgba);
 
   void SetFrameCallback(FrameCallback callback) override;
+  bool SetDmabufFrameCallback(DmabufFrameCallback callback) override;
   void SetDisplayEventCallback(DisplayEventCallback callback) override;
 
  private:

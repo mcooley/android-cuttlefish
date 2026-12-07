@@ -24,8 +24,11 @@
 
 namespace cuttlefish {
 
-AbgrBuffer::AbgrBuffer(std::shared_ptr<cuttlefish::VideoFrameBuffer> buffer)
-    : buffer_(std::move(buffer)) {}
+AbgrBuffer::AbgrBuffer(std::shared_ptr<cuttlefish::VideoFrameBuffer> buffer,
+                       std::string display_label, uint64_t frame_id)
+    : buffer_(std::move(buffer)),
+      display_label_(std::move(display_label)),
+      frame_id_(frame_id) {}
 
 int AbgrBuffer::width() const { return buffer_->width(); }
 int AbgrBuffer::height() const { return buffer_->height(); }

@@ -142,16 +142,26 @@ Result<void> ControlLoop(SharedFD control_socket,
                          RecordingManager& recording_manager,
                          ScreenshotHandler& screenshot_handler) {
   WebrtcServerCommandChannel channel(control_socket);
+  bool recording_active = false;
   while (true) {
     webrtc::WebrtcCommandRequest request = CF_EXPECT(channel.ReceiveRequest());
 
     Result<void> command_result = {};
     if (request.has_start_recording_request()) {
       LOG(INFO) << "Received command to start recording in main.cpp.";
+      if (!recording_active) {
+        display_handler.AddDisplayClient();
+        recording_active = true;
+      }
       recording_manager.Start();
+      display_handler.SendLastFrame(std::nullopt);
     } else if (request.has_stop_recording_request()) {
       LOG(INFO) << "Received command to stop recording in main.cpp.";
       recording_manager.Stop();
+      if (recording_active) {
+        display_handler.RemoveDisplayClient();
+        recording_active = false;
+      }
     } else if (request.has_screenshot_display_request()) {
       const auto& screenshot_request = request.screenshot_display_request();
       LOG(INFO) << "Received command to screenshot display "
@@ -518,10 +528,22 @@ int CuttlefishMain() {
     frame_source = std::move(*result);
   }
 
+  int repeat_interval_ms = instance.webrtc_frame_repeat_interval_ms();
+  int max_refresh_rate_hz = 0;
+  for (const auto& dc : instance.display_configs()) {
+    max_refresh_rate_hz = std::max(max_refresh_rate_hz, dc.refresh_rate_hz);
+  }
+  if (max_refresh_rate_hz > 0 && max_refresh_rate_hz < 60) {
+    // Avoid duplicating active guest frames when the display refresh rate is
+    // below 60 Hz (e.g. 30 Hz = 33.3 ms vs default 16 ms repeat interval).
+    repeat_interval_ms =
+        std::max(repeat_interval_ms, (1000 / max_refresh_rate_hz) + 10);
+  }
+
   auto display_handler = std::make_shared<DisplayHandler>(
       *streamer, screenshot_handler, std::move(frame_source),
       std::move(composition_manager),
-      std::chrono::milliseconds(instance.webrtc_frame_repeat_interval_ms()));
+      std::chrono::milliseconds(repeat_interval_ms));
 
   if (instance.camera_server_port()) {
     auto camera_controller = streamer->AddCamera(instance.camera_server_port(),

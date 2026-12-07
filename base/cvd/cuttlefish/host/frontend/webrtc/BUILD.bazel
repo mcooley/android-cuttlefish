@@ -26,6 +26,25 @@ cf_cc_library(
     ],
 )
 
+cf_cc_library(
+    name = "libcuttlefish_webrtc_cvd_vaapi_video_frame_buffer",
+    srcs = [
+        "cvd_vaapi_video_frame_buffer.cpp",
+    ],
+    hdrs = [
+        "cvd_vaapi_video_frame_buffer.h",
+    ],
+    clang_format_enabled = False,
+    depend_on_what_you_use_enabled = False,
+    include_cleaner_enabled = False,
+    deps = [
+        "//cuttlefish/host/libs/gpu:vaapi_context",
+        "//cuttlefish/host/libs/screen_connector:video_frame_buffer",
+        "@abseil-cpp//absl/log",
+        "@libdrm//:libdrm_fourcc",
+    ],
+)
+
 cc_proto_library(
     name = "libcuttlefish_webrtc_commands_proto",
     deps = [":webrtc_commands_proto"],
@@ -224,13 +243,16 @@ cf_cc_library(
     name = "libcuttlefish_webrtc_display_handler",
     srcs = ["display_handler.cpp"],
     hdrs = ["display_handler.h"],
+    clang_format_enabled = False,
     depend_on_what_you_use_enabled = False,
     include_cleaner_enabled = False,
     deps = [
         ":libcuttlefish_webrtc_cvd_abgr_video_frame_buffer",
+        ":libcuttlefish_webrtc_cvd_vaapi_video_frame_buffer",
         ":libcuttlefish_webrtc_screenshot_handler",
         "//cuttlefish/host/frontend/webrtc/libdevice:streamer",
         "//cuttlefish/host/frontend/webrtc/libdevice:video_sink",
+        "//cuttlefish/host/libs/gpu:vaapi_context",
         "//cuttlefish/host/libs/screen_connector",
         "//cuttlefish/host/libs/screen_connector:frame_source",
         "//cuttlefish/host/libs/screen_connector:video_frame_buffer",

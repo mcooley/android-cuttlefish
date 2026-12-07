@@ -30,7 +30,9 @@
 #include "drm/drm_fourcc.h"
 
 #include "cuttlefish/host/frontend/webrtc/cvd_abgr_video_frame_buffer.h"
+#include "cuttlefish/host/frontend/webrtc/cvd_vaapi_video_frame_buffer.h"
 #include "cuttlefish/host/frontend/webrtc/libdevice/streamer.h"
+#include "cuttlefish/host/libs/gpu/vaapi_context.h"
 #include "cuttlefish/host/libs/screen_connector/composition_manager.h"
 #include "cuttlefish/host/libs/screen_connector/frame_source.h"
 #include "cuttlefish/host/libs/screen_connector/video_frame_buffer.h"
@@ -115,6 +117,41 @@ DisplayHandler::DisplayHandler(
         }
         next_frame_cv_.notify_one();
       });
+
+  if (!composition_manager_.has_value()) {
+    auto va_ctx = VaapiContext::Get();
+    if (va_ctx && va_ctx->IsAv1EncodeSupported() && va_ctx->IsVppSupported()) {
+      const bool registered = frame_source_->SetDmabufFrameCallback(
+          [this, va_ctx](uint32_t display_number, uint32_t frame_width,
+                         uint32_t frame_height, uint32_t frame_fourcc_format,
+                         uint32_t frame_stride_bytes, int dmabuf_fd,
+                         uint32_t dmabuf_offset,
+                         uint64_t dmabuf_modifier) -> bool {
+            auto nv12_res = va_ctx->ImportDmabufAndBlitToNv12(
+                dmabuf_fd, static_cast<int>(frame_width),
+                static_cast<int>(frame_height), frame_fourcc_format,
+                frame_stride_bytes, dmabuf_offset, dmabuf_modifier);
+            if (!nv12_res.has_value()) {
+              VLOG(1) << "DMABUF VPP fallback to CPU path: "
+                      << nv12_res.error().Message();
+              return false;
+            }
+            std::shared_ptr<VideoFrameBuffer> buffer =
+                std::make_shared<CvdVaapiVideoFrameBuffer>(
+                    std::move(nv12_res.value()));
+            {
+              std::lock_guard<std::mutex> lock(next_frame_mutex_);
+              pending_buffers_[display_number] = std::move(buffer);
+            }
+            next_frame_cv_.notify_one();
+            return true;
+          });
+      if (registered) {
+        LOG(INFO) << "Enabled zero-copy Wayland DMABUF -> VAAPI VPP NV12 "
+                     "display pipeline.";
+      }
+    }
+  }
 }
 
 DisplayHandler::~DisplayHandler() {

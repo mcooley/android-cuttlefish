@@ -106,8 +106,6 @@ void Surface::Commit() {
 
       wl_shm_buffer_end_access(shm_buffer);
     } else if (dmabuf_buffer != nullptr) {
-      DmabufBufferBeginAccess(dmabuf_buffer);
-
       const int32_t buffer_w = dmabuf_buffer->width;
       CHECK(buffer_w == state_.region.w);
       const int32_t buffer_h = dmabuf_buffer->height;
@@ -121,14 +119,21 @@ void Surface::Commit() {
         state_.has_notified_surface_create = true;
       }
 
-      uint8_t* buffer_pixels =
-          dmabuf_buffer->mapped_ptr + dmabuf_buffer->offset;
+      if (!surfaces_.HandleSurfaceDmabufFrame(
+              display_number, buffer_w, buffer_h, buffer_drm_format,
+              buffer_stride_bytes, dmabuf_buffer->fd.get(),
+              dmabuf_buffer->offset, dmabuf_buffer->modifier)) {
+        DmabufBufferBeginAccess(dmabuf_buffer);
 
-      surfaces_.HandleSurfaceFrame(display_number, buffer_w, buffer_h,
-                                   buffer_drm_format, buffer_stride_bytes,
-                                   buffer_pixels);
+        uint8_t* buffer_pixels =
+            dmabuf_buffer->mapped_ptr + dmabuf_buffer->offset;
 
-      DmabufBufferEndAccess(dmabuf_buffer);
+        surfaces_.HandleSurfaceFrame(display_number, buffer_w, buffer_h,
+                                     buffer_drm_format, buffer_stride_bytes,
+                                     buffer_pixels);
+
+        DmabufBufferEndAccess(dmabuf_buffer);
+      }
     }
   }
 

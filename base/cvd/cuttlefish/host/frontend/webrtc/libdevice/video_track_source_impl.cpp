@@ -35,8 +35,11 @@
 namespace cuttlefish {
 namespace webrtc_streaming {
 
-VideoTrackSourceImpl::VideoTrackSourceImpl(int width, int height)
-    : width_(width), height_(height) {}
+VideoTrackSourceImpl::VideoTrackSourceImpl(int width, int height,
+                                           std::string display_label)
+    : width_(width),
+      height_(height),
+      display_label_(std::move(display_label)) {}
 
 void VideoTrackSourceImpl::OnFrame(std::shared_ptr<VideoFrameBuffer> frame,
                                    int64_t timestamp_us) {
@@ -44,16 +47,19 @@ void VideoTrackSourceImpl::OnFrame(std::shared_ptr<VideoFrameBuffer> frame,
   // WebRTC from dropping frames with "Same/old NTP timestamp" errors, since
   // WebRTC computes NTP timestamps from render_time_ms() (timestamp_us / 1000).
   constexpr int64_t kUsPerMs = 1000;
+  uint64_t frame_id = 0;
   {
     std::lock_guard<std::mutex> lock(timestamp_mutex_);
     if (timestamp_us / kUsPerMs <= last_timestamp_us_ / kUsPerMs) {
       timestamp_us = last_timestamp_us_ + kUsPerMs;
     }
     last_timestamp_us_ = timestamp_us;
+    frame_id = next_frame_id_.fetch_add(1, std::memory_order_relaxed);
   }
 
   const webrtc::scoped_refptr<webrtc::VideoFrameBuffer> buffer(
-      new webrtc::RefCountedObject<AbgrBuffer>(std::move(frame)));
+      new webrtc::RefCountedObject<AbgrBuffer>(std::move(frame), display_label_,
+                                               frame_id));
 
   const webrtc::VideoFrame video_frame = webrtc::VideoFrame::Builder()
                                              .set_video_frame_buffer(buffer)

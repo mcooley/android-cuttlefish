@@ -246,7 +246,8 @@ std::shared_ptr<VideoSink> Streamer::AddDisplay(const std::string& label,
           return nullptr;
         }
         webrtc::scoped_refptr<VideoTrackSourceImpl> source(
-            new webrtc::RefCountedObject<VideoTrackSourceImpl>(width, height));
+            new webrtc::RefCountedObject<VideoTrackSourceImpl>(width, height,
+                                                               label));
         impl_->displays_[label] = {width, height, dpi, touch_enabled, source};
 
         auto video_track = impl_->peer_connection_factory_->CreateVideoTrack(

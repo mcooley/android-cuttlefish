@@ -50,6 +50,11 @@ void WaylandFrameSource::SetFrameCallback(FrameCallback callback) {
   server_->SetFrameCallback(std::move(callback));
 }
 
+bool WaylandFrameSource::SetDmabufFrameCallback(DmabufFrameCallback callback) {
+  server_->SetDmabufFrameCallback(std::move(callback));
+  return true;
+}
+
 void WaylandFrameSource::SetDisplayEventCallback(
     DisplayEventCallback callback) {
   server_->SetDisplayEventCallback(std::move(callback));

@@ -44,6 +44,9 @@
 #include "mkvmuxer/mkvwriter.h"
 #include "system_wrappers/include/clock.h"
 
+#include "cuttlefish/host/frontend/webrtc/libcommon/abgr_buffer.h"
+#include "cuttlefish/host/frontend/webrtc/libcommon/vaapi_shared_encoder.h"
+
 namespace cuttlefish {
 namespace webrtc_streaming {
 
@@ -65,6 +68,7 @@ class LocalRecorder::Display
   std::unique_ptr<webrtc::VideoEncoder> InitializeEncoder(size_t width,
                                                           size_t height);
   void EncoderLoop(std::unique_ptr<webrtc::VideoEncoder> video_encoder);
+  void SharedVaapiEncoderLoop();
   void Stop();
 
   // VideoSinkInterface
@@ -78,7 +82,9 @@ class LocalRecorder::Display
                       bool is_end_of_temporal_unit) override {}
 
   LocalRecorder::Impl& impl_;
+  std::string label_;
   std::shared_ptr<webrtc::VideoTrackSourceInterface> source_;
+  std::shared_ptr<VaapiSharedEncoder> shared_encoder_;
   uint64_t video_track_number_ = 0;
 
   // TODO(schuffelen): Use a WebRTC task queue?
@@ -150,11 +156,45 @@ void LocalRecorder::AddDisplay(
   }
 
   std::unique_ptr<Display> display(new Display(*impl_));
+  display->label_ = label;
   display->source_ = source;
   display->video_track_number_ =
       impl_->segment_.AddVideoTrack(width, height, 0);
   if (display->video_track_number_ == 0) {
     LOG(ERROR) << "Failed to add video track to webm muxer";
+    return;
+  }
+
+  if (IsVaapiAv1Supported()) {
+    auto* video_track = static_cast<mkvmuxer::VideoTrack*>(
+        impl_->segment_.GetTrackByNumber(display->video_track_number_));
+    if (video_track != nullptr) {
+      video_track->set_codec_id(mkvmuxer::Tracks::kAv1CodecId);
+      display->shared_encoder_ = VaapiSharedEncoderRegistry::Get().GetOrCreate(
+          label, static_cast<int>(width), static_cast<int>(height));
+      const std::vector<uint8_t> codec_private =
+          display->shared_encoder_->GetAv1CodecPrivate();
+      if (!video_track->SetCodecPrivate(codec_private.data(),
+                                        codec_private.size())) {
+        LOG(WARNING) << "Failed to set AV1 CodecPrivate on WebM VideoTrack; "
+                        "falling back to software VP8.";
+        video_track->set_codec_id(mkvmuxer::Tracks::kVp8CodecId);
+        display->shared_encoder_.reset();
+      }
+    }
+  }
+
+  if (display->shared_encoder_) {
+    constexpr uint32_t kRecordingMinBitrateBps = 3000000;
+    display->shared_encoder_->AttachRecorder(kRecordingMinBitrateBps);
+    display->encoder_running_ = true;
+    display->encoder_thread_ = std::thread(
+        [display_ptr = display.get()]() { display_ptr->SharedVaapiEncoderLoop(); });
+    LOG(INFO) << "LocalRecorder attached to shared VAAPI AV1 hardware encoder "
+                 "for display '"
+              << label << "' (" << width << "x" << height << ")";
+    source->AddOrUpdateSink(display.get(), webrtc::VideoSinkWants{});
+    impl_->displays_[label] = std::move(display);
     return;
   }
 
@@ -303,12 +343,102 @@ void LocalRecorder::Display::EncoderLoop(
   video_encoder->Release();
 }
 
+void LocalRecorder::Display::SharedVaapiEncoderLoop() {
+  constexpr uint32_t kRecordingBitrateBps = 3000000;
+  constexpr uint32_t kRecordingFps = 30;
+  bool wrote_first_keyframe = false;
+  int64_t base_timestamp_us = -1;
+  uint64_t last_pts_ms = 0;
+  int frames_since_keyframe = 0;
+  std::chrono::steady_clock::time_point last_keyframe_time =
+      std::chrono::steady_clock::now();
+
+  while (encoder_running_) {
+    std::unique_ptr<webrtc::VideoFrame> frame;
+    {
+      std::unique_lock queue_lock(encode_queue_mutex_);
+      while (encode_queue_.empty() && encoder_running_) {
+        encoder_queue_signal_.wait(queue_lock);
+      }
+      if (!encoder_running_ && encode_queue_.empty()) {
+        break;
+      }
+      frame = std::make_unique<webrtc::VideoFrame>(
+          std::move(encode_queue_.front()));
+      encode_queue_.pop_front();
+    }
+
+    auto frame_buf = frame->video_frame_buffer();
+    if (!frame_buf ||
+        frame_buf->type() != webrtc::VideoFrameBuffer::Type::kNative) {
+      continue;
+    }
+    const auto* abgr_buf = static_cast<const AbgrBuffer*>(frame_buf.get());
+    const auto now = std::chrono::steady_clock::now();
+    const bool periodic_keyframe =
+        frames_since_keyframe >= 150 ||
+        (now - last_keyframe_time) > std::chrono::seconds(5);
+    const bool need_keyframe = !wrote_first_keyframe || periodic_keyframe;
+
+    auto enc_res = shared_encoder_->EncodeOrReuse(
+        abgr_buf->frame_id(), abgr_buf->UnderlyingBuffer(), need_keyframe,
+        kRecordingBitrateBps, kRecordingFps);
+    if (!enc_res.has_value()) {
+      LOG(ERROR) << "LocalRecorder VAAPI AV1 encode failed: "
+                 << enc_res.error().Message();
+      continue;
+    }
+
+    const SharedEncodedAv1Frame& encoded = enc_res.value();
+    if (encoded.skipped_for_keyframe || !encoded.data ||
+        encoded.data->size() == 0) {
+      continue;
+    }
+    if (!wrote_first_keyframe && !encoded.is_keyframe) {
+      continue;
+    }
+
+    int64_t frame_ts_us = frame->timestamp_us();
+    if (base_timestamp_us < 0) {
+      base_timestamp_us = frame_ts_us;
+    }
+    uint64_t pts_ms = 0;
+    if (wrote_first_keyframe) {
+      const int64_t delta_us = std::max<int64_t>(0, frame_ts_us - base_timestamp_us);
+      pts_ms = static_cast<uint64_t>(delta_us / 1000);
+      if (pts_ms <= last_pts_ms) {
+        pts_ms = last_pts_ms + 1ULL;
+      }
+    }
+    last_pts_ms = pts_ms;
+    const uint64_t pts_ns = pts_ms * 1000000ULL;
+
+    if (encoded.is_keyframe) {
+      wrote_first_keyframe = true;
+      frames_since_keyframe = 0;
+      last_keyframe_time = now;
+    } else {
+      ++frames_since_keyframe;
+    }
+
+    std::lock_guard lock(impl_.mkv_mutex_);
+    if (!impl_.segment_.AddFrame(encoded.data->data(), encoded.data->size(),
+                                 video_track_number_, pts_ns,
+                                 encoded.is_keyframe)) {
+      LOG(ERROR) << "Failed to mux AV1 frame into WebM segment";
+    }
+  }
+}
+
 void LocalRecorder::Display::Stop() {
   source_->RemoveSink(this);
   encoder_running_ = false;
   encoder_queue_signal_.notify_all();
   if (encoder_thread_.joinable()) {
     encoder_thread_.join();
+  }
+  if (shared_encoder_) {
+    shared_encoder_->DetachRecorder();
   }
 }
 

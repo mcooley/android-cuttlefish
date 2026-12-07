@@ -26,6 +26,9 @@ class FrameSource {
   virtual ~FrameSource() = default;
 
   virtual void SetFrameCallback(FrameCallback callback) = 0;
+  virtual bool SetDmabufFrameCallback(DmabufFrameCallback /*callback*/) {
+    return false;
+  }
   virtual void SetDisplayEventCallback(DisplayEventCallback callback) = 0;
 };
 

@@ -23,6 +23,8 @@
 
 namespace cuttlefish {
 
+class VaapiNv12Surface;
+
 // Base class for packed video frame buffers (ABGR, ARGB, etc.).
 class VideoFrameBuffer {
  public:
@@ -37,6 +39,11 @@ class VideoFrameBuffer {
 
   // DRM_FORMAT_* fourcc
   virtual uint32_t PixelFormat() const = 0;
+
+  // Optional GPU-resident NV12 VASurfaceID for zero-copy VAAPI encoding.
+  virtual std::shared_ptr<VaapiNv12Surface> VaapiSurface() const {
+    return nullptr;
+  }
 
   virtual std::unique_ptr<VideoFrameBuffer> Clone() const = 0;
 };

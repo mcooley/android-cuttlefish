@@ -18,7 +18,9 @@
 
 #include <api/video/video_frame_buffer.h>
 
+#include <cstdint>
 #include <memory>
+#include <string>
 
 #include "cuttlefish/host/libs/screen_connector/video_frame_buffer.h"
 
@@ -26,7 +28,9 @@ namespace cuttlefish {
 
 class AbgrBuffer : public webrtc::VideoFrameBuffer {
  public:
-  explicit AbgrBuffer(std::shared_ptr<cuttlefish::VideoFrameBuffer> buffer);
+  explicit AbgrBuffer(std::shared_ptr<cuttlefish::VideoFrameBuffer> buffer,
+                      std::string display_label = "",
+                      uint64_t frame_id = 0);
 
   Type type() const override { return Type::kNative; }
   int width() const override;
@@ -38,8 +42,17 @@ class AbgrBuffer : public webrtc::VideoFrameBuffer {
   int Stride() const;
   uint32_t PixelFormat() const { return buffer_->PixelFormat(); }
 
+  const std::shared_ptr<cuttlefish::VideoFrameBuffer>& UnderlyingBuffer()
+      const {
+    return buffer_;
+  }
+  const std::string& display_label() const { return display_label_; }
+  uint64_t frame_id() const { return frame_id_; }
+
  private:
   std::shared_ptr<cuttlefish::VideoFrameBuffer> buffer_;
+  std::string display_label_;
+  uint64_t frame_id_ = 0;
 };
 
 }  // namespace cuttlefish

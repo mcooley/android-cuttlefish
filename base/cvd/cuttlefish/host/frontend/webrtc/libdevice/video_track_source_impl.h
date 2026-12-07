@@ -16,10 +16,12 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 
 #include "api/media_stream_interface.h"
 #include "api/video/recordable_encoded_frame.h"
@@ -48,7 +50,7 @@ namespace webrtc_streaming {
 // from any thread after construction via the thread-safe VideoBroadcaster.
 class VideoTrackSourceImpl : public webrtc::VideoTrackSourceInterface {
  public:
-  VideoTrackSourceImpl(int width, int height);
+  VideoTrackSourceImpl(int width, int height, std::string display_label = "");
 
   void OnFrame(std::shared_ptr<VideoFrameBuffer> frame, int64_t timestamp_us);
 
@@ -90,6 +92,8 @@ class VideoTrackSourceImpl : public webrtc::VideoTrackSourceInterface {
  private:
   const int width_;
   const int height_;
+  const std::string display_label_;
+  std::atomic<uint64_t> next_frame_id_{1};
   std::mutex timestamp_mutex_;
   int64_t last_timestamp_us_ = 0;  // Ensure strictly monotonic timestamps
   webrtc::VideoBroadcaster broadcaster_;
